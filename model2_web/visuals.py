@@ -53,11 +53,23 @@ def markets(data,path,end):
         day=CAL.date_to_session(day,direction='previous')
         if now<CAL.session_close(day): day=CAL.previous_session(day)
         end=str(day.date())
+    from model2_shadow_universe import EXPANDED_TICKERS, SHADOW_TICKERS
+    from model2_web.shadow_view import demo_bars, research
+    universe=st.radio('Research universe',['Core 50','Expanded 100'],horizontal=True)
+    tickers=EXPANDED_TICKERS if universe=='Expanded 100' else MODEL2_TICKERS
+    report=None
+    if universe=='Expanded 100' and data['mode']=='local': report,_=research(data)
+    def get_bars(t, sessions=None):
+        if t not in SHADOW_TICKERS: return bars_for(data,t,path,sessions=sessions)
+        raw=demo_bars(data,t) if data['mode']=='demo' else (report or {}).get('bars',{}).get(t,[])
+        if not raw: return pd.DataFrame()
+        f=pd.DataFrame(raw).set_index('session_date').sort_index()
+        return f.loc[f.index.isin(sessions)] if sessions is not None else f
     frames={}; bounds=period_bounds(end,period)
-    for t in MODEL2_TICKERS:
-        try: frames[t]=bars_for(data,t,path,sessions=bounds)
+    for t in tickers:
+        try: frames[t]=get_bars(t,sessions=bounds)
         except Exception: continue
-    rows,a,b=movers(frames,end,period); st.caption(f'Adjusted-close change · {a} to {b} · Coverage {len(rows)}/{len(MODEL2_TICKERS)}')
+    rows,a,b=movers(frames,end,period); st.caption(f'Adjusted-close change · {a} to {b} · Coverage {len(rows)}/{len(tickers)}')
     x,y=st.columns(2)
     with x: st.subheader('Top gainers'); table([r for r in rows if r['Change %']>0][:5])
     with y: st.subheader('Top losers'); table([r for r in reversed(rows) if r['Change %']<0][:5])
@@ -69,10 +81,11 @@ def markets(data,path,end):
                     m=market_movers(); st.caption(m['message']); table(m['gainers']); table(m['losers'])
                 except Exception: st.info('Latest-session observations unavailable.')
     st.divider(); st.subheader('Stock Explorer')
-    t=st.selectbox('Ticker',MODEL2_TICKERS); window=st.radio('History',['1M','3M','ALL'],index=1,horizontal=True); show_sma=st.checkbox('Show adjusted SMA50',True); show_vol=st.checkbox('Show volume',True)
-    try: f=bars_for(data,t,path)
+    t=st.selectbox('Ticker',tickers); window=st.radio('History',['1M','3M','ALL'],index=1,horizontal=True); show_sma=st.checkbox('Show adjusted SMA50',True); show_vol=st.checkbox('Show volume',True)
+    try: f=get_bars(t)
     except Exception: f=pd.DataFrame()
-    if f.empty: st.info('No validated daily bars.'); return
+    if t in SHADOW_TICKERS: st.caption('Research only · No production orders or fills for this ticker.')
+    if f.empty: st.info('No validated daily bars. Run a new local shadow scan to collect research history.'); return
     from model2_web.analytics import CAL
     # Preserve gaps and avoid calculating indicators across missing sessions.
     idx=[str(x.date()) for x in CAL.sessions_in_range(f.index[0],f.index[-1])]; f=f.reindex(idx)

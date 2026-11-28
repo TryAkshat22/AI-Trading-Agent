@@ -13,7 +13,7 @@ PATTERNS=[rb'sk-proj-[A-Za-z0-9_-]{30,}',rb'(?<![\w-])sk-[A-Za-z0-9_-]{30,}',rb'
 
 def findings(path,blob):
     p=PurePosixPath(path); name=p.name.lower()
-    if p.suffix.lower() in PRIVATE_SUFFIXES or name in PRIVATE_NAMES or name.startswith('.env.') and name!='.env.example' or 'logs' in p.parts:
+    if p.suffix.lower() in PRIVATE_SUFFIXES or name in PRIVATE_NAMES or name.startswith('.env.') and name!='.env.example' or 'logs' in p.parts or 'shadow_research' in p.parts or (name.startswith('shadow-') and name.endswith('.json')):
         return 'Private-file pattern'
     if any(re.search(pattern,blob) for pattern in PATTERNS): return 'Potential credential pattern'
     return None

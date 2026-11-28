@@ -94,6 +94,10 @@ elif page=='Markets':
     try: markets(data,trade_path,row['session_date'])
     except Exception: st.warning('Market analytics unavailable for configured records.')
 elif page=='Signals':
+    from model2_web.shadow_view import render as render_shadow
+    render_shadow(data)
+    st.divider()
+    st.subheader('Trading decision records')
     try:
         result=Intelligence.from_env().get_signals(); st.caption(result['reason'])
         if result.get('signals'): table(sorted(result['signals'],key=lambda r:-r['Momentum %']))

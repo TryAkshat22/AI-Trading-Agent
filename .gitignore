@@ -34,3 +34,7 @@ Thumbs.db
 *.zip
 Model2_Portfolio_Risk_Report.md
 model2_spy_benchmark.csv
+
+# Private shadow research outputs
+shadow_research/
+shadow-*.json

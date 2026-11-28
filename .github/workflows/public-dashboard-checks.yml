@@ -22,6 +22,6 @@ jobs:
       - name: Install public dashboard dependencies
         run: python -m pip install -r model2_web/requirements.txt pytest pip-audit
       - name: Dashboard and analytical regression checks
-        run: python -m pytest tests/test_model2_v11.py tests/test_model2_web_data.py tests/test_model2_intelligence.py tests/test_model2_analyst.py tests/test_model2_release.py -q
+        run: python -m pytest tests/test_model2_v11.py tests/test_model2_web_data.py tests/test_model2_intelligence.py tests/test_model2_analyst.py tests/test_model2_release.py tests/test_model2_shadow_scan.py tests/test_model2_shadow_view.py -q
       - name: Audit public dashboard dependencies
         run: python -m pip_audit -r model2_web/requirements.txt
