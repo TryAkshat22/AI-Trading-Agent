@@ -1,5 +1,7 @@
 # Model 2 Intelligence | Stage 3A–3C
 
+**Updated:** See [Stage 3.2](STAGE_3_2.md) for current web analyst, ledger and active-period features. The historical setup notes below describe the original release.
+
 Base: `475b6e3abc0179bde9e7b57fafcd4a57dd0900c0`.
 
 This additive update uses the existing saved performance reader and exchange-session chart logic. It replaces the web risk calculation with a shared implementation and adds a local stdio MCP adapter. It does not modify either trading strategy, scheduled tasks, order creation, execution code, or database schema. It does not write valuations.

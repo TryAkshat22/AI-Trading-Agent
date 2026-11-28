@@ -20,7 +20,7 @@ def get_portfolio() -> dict:
 
 @mcp.tool()
 def get_performance(period: str='ALL') -> dict:
-    """Closing equity history, 1W, 1M, 3M, YTD or ALL."""
+    """Closing equity history, 1W, 1M, 3M, YTD, ALL or ACTIVE (pre-first-fill closing baseline)."""
     return invoke('get_performance',period)
 
 @mcp.tool()
@@ -40,12 +40,12 @@ def get_trade_history(limit: int=25) -> dict:
 
 @mcp.tool()
 def get_system_health() -> dict:
-    """Saved data coverage, not scheduler status."""
+    """Saved data coverage, ledger order counts and recorded task outcomes; not proof of scheduler uptime."""
     return invoke('get_system_health')
 
 @mcp.tool()
 def get_signals() -> dict:
-    """Reports persisted signal availability; does not scan or trade."""
+    """Reports decision-run ledger when available, not individual ticker signals; does not scan or trade."""
     return invoke('get_signals')
 
 if __name__=='__main__':

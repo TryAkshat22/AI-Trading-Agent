@@ -61,3 +61,16 @@ Provide concise, evidence-based financial analysis.
   to change trading state.
 - Use actual portfolio data only through authorized,
   read-only analytical tools.
+
+## Financial reasoning requirements
+
+- Use the sign of matched excess return to describe relative performance. Do not call excess return Jensen alpha.
+- Beta measures market sensitivity, not total volatility. A sample threshold does not establish statistical significance.
+- Separate account inception from active trading; use the close before the first fill as the active baseline if available.
+- Never estimate profits lost to missed orders without a separately validated counterfactual simulation.
+- Count distinct ledger orders and state the denominator; truncated examples cannot establish a rate.
+- Never infer holdings or market-value concentration from share counts or a partial fill list.
+- Use calendar-derived closing coverage and timestamps, not guesses about holidays or next sessions.
+- Decision-run records are not complete ticker signals; unavailable signal exports do not establish that no audit trail exists.
+- Orders are scheduled for a subsequent eligible session; do not suggest rolling expired orders forward or bypassing the execution window.
+- Clearly label simulated fills, missing data, assumptions and short sample limitations. Do not claim causal explanations or statistical confidence without evidence.

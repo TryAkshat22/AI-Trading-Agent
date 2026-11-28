@@ -6,6 +6,9 @@ from pathlib import Path
 from datetime import datetime, timezone
 from decimal import Decimal
 import math
+import pandas as pd
+from model2_web.analytics import CAL
+from .ledger import first_fill, order_stats, decision_runs
 from model2_web.data import load_local,load_demo,latest
 from model2_web.analytics import series,positions,transactions
 from model2_universe import MODEL2_GROUPS
@@ -14,14 +17,15 @@ from .benchmark import read_benchmark
 
 
 class Intelligence:
-    def __init__(self, mode='demo', performance_path=None, trading_path=None, benchmark_path=None, benchmark_label=None, annual_rf=None):
+    def __init__(self, mode='demo', performance_path=None, trading_path=None, benchmark_path=None, benchmark_label=None, annual_rf=None, rf_source=None):
         if mode not in ('demo','local'): raise ValueError('Invalid mode')
         if mode=='local' and not performance_path: raise ValueError('Set MODEL2_PERFORMANCE_DB')
         self.mode=mode; self.path=performance_path; self.trading_path=trading_path
-        self.benchmark_path=benchmark_path; self.benchmark_label=benchmark_label; self.annual_rf=annual_rf
+        self.benchmark_path=benchmark_path; self.benchmark_label=benchmark_label; self.annual_rf=annual_rf; self.rf_source=rf_source or ('User-configured assumption (source not supplied)' if annual_rf is not None else None)
 
     @classmethod
     def from_env(cls):
+        if os.getenv('MODEL2_PUBLIC_DEMO')=='1': return cls('demo')
         mode=os.getenv('MODEL2_WEB_MODE','demo'); path=os.getenv('MODEL2_PERFORMANCE_DB')
         trading=os.getenv('PAPER_TRADING_MODEL2_DB_PATH') or (str(Path(path).with_name('trading_agent_model2.db')) if path else None)
         rf=os.getenv('MODEL2_ANNUAL_RF')
@@ -29,7 +33,7 @@ class Intelligence:
         if mode=='local' and trading and not benchmark:
             candidate=Path(trading).with_name('model2_spy_benchmark.csv')
             if candidate.is_file(): benchmark=str(candidate); label='SPY adjusted close (Yahoo Finance)'
-        return cls(mode,path,trading,benchmark,label,float(rf) if rf is not None else None)
+        return cls(mode,path,trading,benchmark,label,float(rf) if rf is not None else None,os.getenv('MODEL2_RF_SOURCE'))
 
     def data(self):
         return load_demo() if self.mode=='demo' else load_local(self.path)
@@ -54,20 +58,30 @@ class Intelligence:
                                   note='Saved valuation, not a live quote; group weights are percentages of equity'))
 
     def _closing(self, period):
-        if period not in ('1W','1M','3M','YTD','ALL'): raise ValueError('Closing periods only')
+        if period not in ('1W','1M','3M','YTD','ALL','ACTIVE'): raise ValueError('Closing periods only')
         d=self.data(); row=latest(d)
+        if period=='ACTIVE':
+            if self.mode!='local' or not self.trading_path or not row:
+                return d,pd.Series(dtype=float,index=pd.DatetimeIndex([]))
+            day=first_fill(self.trading_path)
+            if not day: return d,pd.Series(dtype=float,index=pd.DatetimeIndex([]))
+            baseline=CAL.previous_session(pd.Timestamp(day)).tz_localize(None)
+            full=series(d,'ALL',row['session_date'])
+            if baseline not in full.index or pd.isna(full.loc[baseline]):
+                return d,pd.Series(dtype=float,index=pd.DatetimeIndex([]))
+            return d,full.loc[baseline:]
         return d,series(d,period,row['session_date']) if row else series(d,period,'2000-01-01')
 
     def get_performance(self, period='ALL'):
-        d,s=self._closing(period); obs=s.dropna(); r=risk_metrics(s,self.annual_rf)
+        d,s=self._closing(period); obs=s.dropna(); r=risk_metrics(s,self.annual_rf); r['rf_source']=self.rf_source
         sources={x['session_date']:x['source'] for x in d['daily']}
         points=[dict(session_date=str(k.date()),equity=float(v),source=sources[str(k.date())]) for k,v in obs.items()]
         return self.envelope(dict(status='ok' if points else 'unavailable',period=period,metrics=r,points=points[-260:],points_truncated=len(points)>260,
-                                  latest_valuation_session=(latest(d) or {}).get('session_date'),note='Closing observations only; metrics cover full selected period, not just returned points'))
+                                  latest_valuation_session=(latest(d) or {}).get('session_date'),note='Closing observations only; metrics cover full selected period, not just returned points. ACTIVE begins at the verified/reconstructed close immediately before first fill; unavailable if that baseline is missing.'))
 
     def get_risk_metrics(self, period='ALL'):
         d,s=self._closing(period)
-        return self.envelope(dict(status='ok' if s.notna().any() else 'unavailable',period=period,metrics=risk_metrics(s,self.annual_rf)))
+        return self.envelope(dict(status='ok' if s.notna().any() else 'unavailable',period=period,metrics=dict(risk_metrics(s,self.annual_rf),rf_source=self.rf_source),note='ACTIVE uses the close immediately before the first fill as baseline.'))
 
     def get_benchmark(self, period='ALL'):
         if self.mode=='demo' or not self.benchmark_path or not self.benchmark_label:
@@ -75,7 +89,7 @@ class Intelligence:
         _,s=self._closing(period); b=read_benchmark(self.benchmark_path)
         # Match calendar timezone convention used by the installed calendar library.
         if s.index.tz is not None: b.index=b.index.tz_localize(s.index.tz)
-        result=compare(s,b,self.annual_rf)
+        result=compare(s,b,self.annual_rf); result['rf_source']=self.rf_source
         return self.envelope(dict(status='ok' if result['common_observations']>=2 else 'unavailable',benchmark=self.benchmark_label,metrics=result,note='Adjusted-close series; provider or user-supplied provenance not independently verified'))
 
     def get_trade_history(self, limit=25):
@@ -91,8 +105,15 @@ class Intelligence:
                 from model2_reliability.health import audit, closing_coverage
                 ops=audit(self.trading_path)
                 ops['closing_coverage']=closing_coverage(d['daily'])
+                try: ops['order_statistics']=order_stats(self.trading_path)
+                except Exception: ops['order_statistics']={'status':'unavailable'}
             except Exception as exc: ops={'status':'unavailable','reason':type(exc).__name__}
         return self.envelope(dict(status='ok' if row else 'unavailable',latest_valuation=row,daily_count=len(d['daily']),intraday_count=len(d['intraday']),operations=ops,note='Saved record coverage and local outcome logs do not prove scheduler uptime'))
 
     def get_signals(self):
-        return self.envelope(dict(status='unavailable',reason='No persisted signal export integrated. No strategy scan invoked.'))
+        if self.mode=='local' and self.trading_path:
+            try:
+                runs=decision_runs(self.trading_path)
+                return self.envelope(dict(status='partial',decision_runs=runs,reason='Decision-run ledger only; individual ticker signals and rankings are not exposed. No strategy scan invoked.'))
+            except Exception: pass
+        return self.envelope(dict(status='unavailable',reason='Decision records unavailable; individual ticker signals are not exposed. No strategy scan invoked.'))

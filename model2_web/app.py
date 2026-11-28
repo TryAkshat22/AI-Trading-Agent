@@ -11,7 +11,7 @@ from model2_intelligence.service import Intelligence
 st.set_page_config(page_title='Model 2 | Portfolio Intelligence',page_icon='📈',layout='wide')
 st.markdown('''<style>
 .stApp {background:#0b1220;color:#e5edf8} [data-testid="stSidebar"] {background:#101a2b} .block-container {padding-top:2rem;max-width:1450px} [data-testid="stMetric"] {background:#121e30;border:1px solid #26364c;border-radius:12px;padding:16px} [data-testid="stMetricLabel"] {color:#a4b4ca} h1,h2,h3 {letter-spacing:-.035em} [data-testid="stSidebar"] h1 {font-size:1.45rem} </style>''',unsafe_allow_html=True)
-mode=os.environ.get('MODEL2_WEB_MODE','demo'); path=os.environ.get('MODEL2_PERFORMANCE_DB')
+mode='demo' if os.getenv('MODEL2_PUBLIC_DEMO')=='1' else os.environ.get('MODEL2_WEB_MODE','demo'); path=os.environ.get('MODEL2_PERFORMANCE_DB')
 try:
     if mode=='local':
         if not path: raise ValueError('Set MODEL2_PERFORMANCE_DB')
@@ -79,12 +79,18 @@ elif page=='Markets':
                     st.subheader(key.title()); st.dataframe(pd.DataFrame(m[key]),hide_index=True,use_container_width=True) if m[key] else st.info('No eligible records.')
         except Exception as e: st.warning(f'Market data unavailable: {e}')
 elif page=='Signals':
-    st.info('Strategy signal scan is not automatically invoked by the web app. This page will show persisted signal rankings once a read-only signal export is available. No orders are created here.')
+    st.info('Read-only decision-run ledger; individual ticker signals and rankings remain unavailable. No strategy scan or order creation.')
+    try:
+        result=Intelligence.from_env().get_signals(); st.caption(result['reason'])
+        if result.get('decision_runs'): st.dataframe(pd.DataFrame(result['decision_runs']),hide_index=True)
+    except Exception: st.warning('Decision records unavailable.')
 elif page=='Analytics':
     st.subheader('Historical risk'); s=series(data,'ALL',row['session_date']); r=risk(s); a,b,c=st.columns(3); a.metric('Observed max drawdown',f"{r['drawdown']:.2%}" if r['drawdown'] is not None else 'N/A'); b.metric('Annualized volatility',f"{r['volatility']:.2%}" if r['volatility'] is not None else 'N/A'); c.metric('Adjacent daily returns',r['n_returns']); st.caption('Volatility requires at least 20 adjacent daily returns; drawdown uses observed closes and may understate losses during missing sessions.'); chart('ALL'); 
     try:
-        intel=Intelligence.from_env(); advanced=intel.get_risk_metrics()['metrics']; bench=intel.get_benchmark()
-        st.subheader('Risk-adjusted returns'); a,b=st.columns(2); a.metric('Sharpe',f"{advanced['sharpe']:.3f}" if advanced['sharpe'] is not None else 'N/A'); b.metric('Sortino',f"{advanced['sortino']:.3f}" if advanced['sortino'] is not None else 'N/A'); st.caption(f"Annual risk-free assumption: {advanced['annual_rf']} (decimal rate; None means not configured)")
+        intel=Intelligence.from_env(); selected=st.radio('Risk and benchmark measurement period',['ALL','ACTIVE','1M','3M','YTD','1W'],horizontal=True); advanced=intel.get_risk_metrics(selected)['metrics']; bench=intel.get_benchmark(selected)
+        st.caption('The equity chart above shows all-time history. The selected period applies to metrics below; ACTIVE starts at the close before the first fill.')
+        x,y,z=st.columns(3); x.metric('Selected-period return',f"{advanced['period_return']:.2%}" if advanced['period_return'] is not None else 'N/A'); y.metric('Selected-period drawdown',f"{advanced['drawdown']:.2%}" if advanced['drawdown'] is not None else 'N/A'); z.metric('Selected-period volatility',f"{advanced['volatility']:.2%}" if advanced['volatility'] is not None else 'N/A')
+        st.subheader('Risk-adjusted returns'); a,b=st.columns(2); a.metric('Sharpe',f"{advanced['sharpe']:.3f}" if advanced['sharpe'] is not None else 'N/A'); b.metric('Sortino',f"{advanced['sortino']:.3f}" if advanced['sortino'] is not None else 'N/A'); st.caption(f"Annual risk-free assumption: {advanced['annual_rf']} (decimal rate; None means not configured) · {advanced.get('rf_source') or 'No source'}")
         st.subheader('Benchmark comparison'); st.write(bench)
     except Exception as e: st.warning(f'Advanced analytics unavailable: {e}')
 elif page=='Transactions':
@@ -93,15 +99,8 @@ elif page=='Transactions':
         except Exception as e: st.warning(f'Transactions unavailable: {e}')
     else: st.info('No synthetic trade ledger supplied.')
 elif page=='AI Analyst':
-    st.info('Local scripted analyst · Not an LLM. GitHub Copilot profile is separate; authenticated remote access is not configured.')
-    q=st.selectbox('Ask about your account',['Portfolio summary','Historical performance','Risk and coverage','Benchmark comparison'])
-    if q=='Portfolio summary': st.write(f"Saved equity {money(row['total_equity'])}, cash {money(row['cash'])}, {row['open_positions']} open positions. Recorded {stamp(row['recorded_at_utc'])}.")
-    elif q=='Historical performance': chart('ALL')
-    else:
-        try:
-            intel=Intelligence.from_env(); st.write(intel.get_benchmark() if q=='Benchmark comparison' else intel.get_risk_metrics())
-        except Exception as e: st.warning(f'Analysis unavailable: {e}')
-    st.markdown('[Open GitHub Copilot Agents](https://github.com/copilot/agents)')
+    from model2_web.analyst_ui import render
+    render()
 else:
     metrics(); st.write(f"Daily records: {len(data['daily'])} | Intraday records: {len(data['intraday'])}")
     st.caption('Saved valuation timestamps are evidence of data collection, not proof of task health.')
@@ -111,6 +110,7 @@ else:
             st.subheader('Recorded task outcomes')
             outcomes=ops.get('task_outcomes',{})
             st.dataframe(pd.DataFrame([{'Task':k,'Latest status':v['status'],'Last run':(v.get('last_outcome') or {}).get('finished_at'),'Last non-skip':(v.get('last_non_skip') or {}).get('status')} for k,v in outcomes.items()]),hide_index=True)
+            st.subheader('Order statistics'); st.write(ops.get('order_statistics',{'status':'unavailable'}))
             st.subheader('Closing valuation coverage')
             st.write(ops.get('closing_coverage',{'status':'unavailable'}))
             st.subheader('Unfilled orders past execution window')
