@@ -1,7 +1,7 @@
 """Read-only dashboard analytics; no trading or network calls."""
 from contextlib import closing
 from pathlib import Path
-import sqlite3, json, math
+import sqlite3, json, math, os
 import pandas as pd
 import exchange_calendars as xcals
 from .data import ACCOUNT
@@ -27,6 +27,7 @@ def risk(s):
     return risk_metrics(s)
 
 def ro(path):
+    if os.getenv("MODEL2_PUBLIC_DEMO")=="1": raise PermissionError("Private data disabled in public mode")
     p=Path(path).resolve(); c=sqlite3.connect(p.as_uri()+'?mode=ro',uri=True,timeout=10); c.row_factory=sqlite3.Row; c.execute('PRAGMA query_only=ON'); return c
 
 def positions(path, row):

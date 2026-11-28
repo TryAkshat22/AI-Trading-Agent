@@ -14,6 +14,7 @@ def path():
     return Path(os.environ.get('LOCALAPPDATA',str(Path.home()/'.local/share')))/'PaperTradingAgent'/'model2_api_usage.sqlite3'
 
 def _connect(p):
+    if os.getenv("MODEL2_PUBLIC_DEMO")=="1": raise BudgetExceeded("Usage ledger is private only")
     p=Path(p); p.parent.mkdir(parents=True,exist_ok=True)
     c=sqlite3.connect(p,timeout=10)
     c.execute('CREATE TABLE IF NOT EXISTS attempts(id INTEGER PRIMARY KEY, day TEXT NOT NULL, month TEXT NOT NULL, reserved INTEGER NOT NULL, estimated INTEGER, outcome TEXT NOT NULL)')

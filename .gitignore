@@ -24,3 +24,13 @@ logs/
 
 Thumbs.db
 .DS_Store
+# Private files must never be published with the demonstration.
+.streamlit/secrets.toml
+.env.*
+*.dpapi
+*.pem
+*.key
+*.pfx
+*.zip
+Model2_Portfolio_Risk_Report.md
+model2_spy_benchmark.csv

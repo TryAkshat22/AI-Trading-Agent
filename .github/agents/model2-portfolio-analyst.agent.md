@@ -74,3 +74,5 @@ Provide concise, evidence-based financial analysis.
 - Decision-run records are not complete ticker signals; unavailable signal exports do not establish that no audit trail exists.
 - Orders are scheduled for a subsequent eligible session; do not suggest rolling expired orders forward or bypassing the execution window.
 - Clearly label simulated fills, missing data, assumptions and short sample limitations. Do not claim causal explanations or statistical confidence without evidence.
+
+Version 1.1 demo OHLC, fills, signals and benchmark are fictional and internally reconciled examples, not actual market history, a verified engine backtest, or actual portfolio data. Never cite their returns as real performance.

@@ -39,7 +39,9 @@ def test_active_baseline(ledger,tmp_path):
 
 def test_demo_no_active_or_real_ledger(ledger):
     s=Intelligence('demo',trading_path=ledger)
-    assert s.get_performance('ACTIVE')['status']=='unavailable' and s.get_signals()['status']=='unavailable'
+    assert s.trading_path is None
+    assert s.get_performance('ACTIVE')['status']=='ok' and s.get_signals()['synthetic']
+    assert s.get_signals()['signals'] and not s.get_signals().get('decision_runs')
 
 def test_followup_and_invalid_route():
     r=local_route('benchmark since inception'); assert local_route('what about active?',r)=={'topics':['benchmark'],'period':'ACTIVE'}

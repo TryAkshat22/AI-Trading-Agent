@@ -10,13 +10,13 @@ from model2_web.analytics import series
 
 def test_demo_separation():
     svc=Intelligence('demo', performance_path='nonexistent.db',benchmark_path='nonexistent.csv',benchmark_label='SPY')
-    p=svc.get_portfolio(); assert p['synthetic'] and p['holdings'] is None
-    perf=svc.get_performance(); assert perf['metrics']['last_session']=='2026-01-14'
+    p=svc.get_portfolio(); assert p['synthetic'] and p['holdings']
+    perf=svc.get_performance(); assert perf['metrics']['last_session']=='2026-01-15'
     assert p['valuation']['session_date']=='2026-01-15'
-    assert perf['metrics']['period_return']==pytest.approx(.021)
-    assert svc.get_benchmark()['status']=='unavailable'
-    assert svc.get_trade_history()['status']=='unavailable'
-    assert svc.get_signals()['status']=='unavailable'
+    assert perf['metrics']['period_return']==pytest.approx(.042582)
+    assert svc.get_benchmark()['status']=='ok' and svc.get_benchmark()['synthetic']
+    assert svc.get_trade_history()['status']=='ok' and svc.get_trade_history()['synthetic']
+    assert svc.get_signals()['status']=='partial' and svc.get_signals()['synthetic']
     json.dumps(perf,allow_nan=False)
 
 

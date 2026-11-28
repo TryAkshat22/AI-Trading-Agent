@@ -1,12 +1,13 @@
 """Explicit, offline benchmark import; no quote fetching or writes."""
 import csv
 from pathlib import Path
-import math
+import math, os
 import pandas as pd
 from datetime import date
 
 
 def read_benchmark(path):
+    if os.getenv("MODEL2_PUBLIC_DEMO")=="1": raise PermissionError("Private benchmark disabled in public mode")
     levels={}
     with Path(path).open(encoding='utf-8-sig',newline='') as f:
         reader=csv.DictReader(f)

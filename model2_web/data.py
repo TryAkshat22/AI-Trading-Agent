@@ -4,12 +4,13 @@ from contextlib import closing
 from pathlib import Path
 from decimal import Decimal
 from datetime import datetime, timezone
-import json
+import json, os
 
 ACCOUNT = 'model2-paper'
 FIELDS = ('session_date','starting_cash','cash','market_value','total_equity','realized_pnl','total_return_pct','open_positions')
 
 def load_local(path):
+    if os.getenv("MODEL2_PUBLIC_DEMO")=="1": raise PermissionError("Private data disabled in public mode")
     path = Path(path).expanduser().resolve()
     if not path.is_file():
         raise FileNotFoundError('Performance database not found; no demo fallback.')

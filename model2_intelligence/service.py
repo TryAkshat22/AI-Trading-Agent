@@ -18,10 +18,11 @@ from .benchmark import read_benchmark
 
 class Intelligence:
     def __init__(self, mode='demo', performance_path=None, trading_path=None, benchmark_path=None, benchmark_label=None, annual_rf=None, rf_source=None):
+        if os.getenv('MODEL2_PUBLIC_DEMO')=='1' and mode!='demo': raise PermissionError('Public mode forbids private data')
         if mode not in ('demo','local'): raise ValueError('Invalid mode')
         if mode=='local' and not performance_path: raise ValueError('Set MODEL2_PERFORMANCE_DB')
-        self.mode=mode; self.path=performance_path; self.trading_path=trading_path
-        self.benchmark_path=benchmark_path; self.benchmark_label=benchmark_label; self.annual_rf=annual_rf; self.rf_source=rf_source or ('User-configured assumption (source not supplied)' if annual_rf is not None else None)
+        self.mode=mode; self.path=performance_path if mode=="local" else None; self.trading_path=trading_path if mode=="local" else None
+        self.benchmark_path=benchmark_path if mode=="local" else None; self.benchmark_label=benchmark_label if mode=="local" else None; self.annual_rf=annual_rf; self.rf_source=rf_source or ('User-configured assumption (source not supplied)' if annual_rf is not None else None)
 
     @classmethod
     def from_env(cls):
@@ -47,8 +48,13 @@ class Intelligence:
         equity=Decimal(str(row['total_equity'])); invested=Decimal(str(row['market_value']))
         if equity<=0 or not equity.is_finite(): raise ValueError('Invalid equity')
         holdings=None; groups=None; reason='Position marks unavailable for this valuation'
-        if self.mode=='local' and row['source']=='intraday':
-            found=positions(self.path,row)
+        if self.mode=='demo' or self.mode=='local':
+            from model2_web.market_view import holdings_for
+            if self.mode=='demo': found=holdings_for(self.data(),row)
+            else:
+                try: found=holdings_for(self.data(),row,self.path,self.trading_path)
+                except Exception: found=[]
+                if not found and row['source']=='intraday': found=positions(self.path,row)
             if len(found)==int(row['open_positions']) and abs(sum(x['Value'] for x in found)-float(invested))<=0.02:
                 holdings=found; groups={}; reason=None
                 for x in holdings:
@@ -61,9 +67,9 @@ class Intelligence:
         if period not in ('1W','1M','3M','YTD','ALL','ACTIVE'): raise ValueError('Closing periods only')
         d=self.data(); row=latest(d)
         if period=='ACTIVE':
-            if self.mode!='local' or not self.trading_path or not row:
+            if not row or (self.mode=='local' and not self.trading_path):
                 return d,pd.Series(dtype=float,index=pd.DatetimeIndex([]))
-            day=first_fill(self.trading_path)
+            day=min((f['execution_session'] for f in d['fills']),default=None) if self.mode=='demo' else first_fill(self.trading_path)
             if not day: return d,pd.Series(dtype=float,index=pd.DatetimeIndex([]))
             baseline=CAL.previous_session(pd.Timestamp(day)).tz_localize(None)
             full=series(d,'ALL',row['session_date'])
@@ -83,23 +89,31 @@ class Intelligence:
         d,s=self._closing(period)
         return self.envelope(dict(status='ok' if s.notna().any() else 'unavailable',period=period,metrics=dict(risk_metrics(s,self.annual_rf),rf_source=self.rf_source),note='ACTIVE uses the close immediately before the first fill as baseline.'))
 
+    def benchmark_levels(self):
+        if self.mode=='demo':
+            d=self.data()['benchmark']; return pd.Series({pd.Timestamp(r['session_date']):r['adjusted_close'] for r in d},dtype=float), 'Synthetic SPY proxy (fictional)'
+        if not self.benchmark_path or not self.benchmark_label: return pd.Series(dtype=float),None
+        return read_benchmark(self.benchmark_path),self.benchmark_label
+
     def get_benchmark(self, period='ALL'):
-        if self.mode=='demo' or not self.benchmark_path or not self.benchmark_label:
-            return self.envelope(dict(status='unavailable',reason='No separately labeled actual benchmark configured; demo never mixes with actual prices'))
-        _,s=self._closing(period); b=read_benchmark(self.benchmark_path)
-        # Match calendar timezone convention used by the installed calendar library.
+        b,label=self.benchmark_levels()
+        if not label: return self.envelope(dict(status='unavailable',reason='No separately labeled benchmark configured'))
+        _,s=self._closing(period)
         if s.index.tz is not None: b.index=b.index.tz_localize(s.index.tz)
         result=compare(s,b,self.annual_rf); result['rf_source']=self.rf_source
-        return self.envelope(dict(status='ok' if result['common_observations']>=2 else 'unavailable',benchmark=self.benchmark_label,metrics=result,note='Adjusted-close series; provider or user-supplied provenance not independently verified'))
+        return self.envelope(dict(status='ok' if result['common_observations']>=2 else 'unavailable',benchmark=label,metrics=result,note='Fictional benchmark, not actual SPY history' if self.mode=='demo' else 'Adjusted-close series; provider provenance not independently verified'))
 
     def get_trade_history(self, limit=25):
         if type(limit) is not int or not 1<=limit<=100: raise ValueError('Limit must be 1–100')
-        if self.mode!='local' or not self.trading_path: return self.envelope(dict(status='unavailable',reason='No local trade ledger configured'))
+        if self.mode=='demo': return self.envelope(dict(status='ok',fills=self.data()['fills'][:limit],note='Fictional example fills; not an engine replay'))
+        if not self.trading_path: return self.envelope(dict(status='unavailable',reason='No local trade ledger configured'))
         return self.envelope(dict(status='ok',fills=transactions(self.trading_path,limit=limit),note='Executed fills only; not pending signals'))
 
     def get_system_health(self):
         d=self.data(); row=latest(d)
         ops=None
+        if self.mode=='demo':
+            ops={'closing_coverage':{'status':'ok','last_expected_close':row['session_date'] if row else None,'last_recorded_close':row['session_date'] if row else None,'missing_sessions':[]},'note':'Coverage is of the fixed fictional scenario only. Real scheduler and full order ledger are not simulated.'}
         if self.mode=='local' and self.trading_path:
             try:
                 from model2_reliability.health import audit, closing_coverage
@@ -111,6 +125,7 @@ class Intelligence:
         return self.envelope(dict(status='ok' if row else 'unavailable',latest_valuation=row,daily_count=len(d['daily']),intraday_count=len(d['intraday']),operations=ops,note='Saved record coverage and local outcome logs do not prove scheduler uptime'))
 
     def get_signals(self):
+        if self.mode=='demo': return self.envelope(dict(status='partial',signals=self.data()['signals'],reason='Illustrative synthetic close-based signals; selected candidates are not fills.'))
         if self.mode=='local' and self.trading_path:
             try:
                 runs=decision_runs(self.trading_path)
